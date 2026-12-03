@@ -45,12 +45,19 @@ Los dos valores finales son cuadros por segundo y el ángulo horizontal en grado
 ### Evaluación en una GPU externa
 
 1. Usa una captura corta con traslación, solape entre fotogramas, buena luz y superficies con textura. Registra cuántos fotogramas recupera COLMAP y revisa que la trayectoria siga el camino de la cámara.
-2. En el entorno externo, ejecuta **COLMAP feature_extractor**, **sequential_matcher** y **mapper**. Usa los intrínsecos de `capture.json`, `PINHOLE` y una cámara compartida para esa secuencia. Conserva imágenes y el modelo disperso. Revisa registro, error de reproyección y cobertura antes de entrenar.
+2. Ejecuta el estimador de poses en un entorno con Python y PyCOLMAP. Utiliza los intrínsecos de `capture.json` y una cámara compartida. Revisa las poses registradas, la cobertura y el error en `poses/report.json`. El modelo COLMAP que se utilizará para entrenar queda bajo `poses/sparse/0`.
 3. Entrena 3D Gaussian Splatting con las poses de COLMAP y exporta el resultado como PLY o SPZ. Compara con una malla GLB reconstruida a partir de las mismas poses. Gaussian Splatting permite comparar detalle y calidad de vista, mientras la malla ofrece una base para colisiones y medidas cuando hay escala conocida.
 4. Evalúa desde posiciones fuera de los fotogramas de entrenamiento. Comprueba zonas no observadas, oclusiones, bordes, memoria y fluidez en móvil. Una rotación con la cámara inmóvil carece de la base de triangulación necesaria para recuperar profundidad fiable.
 5. Adjunta el resultado al espacio y compara la experiencia con el original. La futura integración GPU debe recibir una referencia de solo lectura al MP4 y devolver una copia independiente de la escena más metadatos de procesamiento. Los originales deben permanecer privados. Antes de automatizar, queda pendiente validar un clip real, definir el proveedor y medir coste y tiempo por trabajo.
 
-En esta fase se verificó la preparación de imágenes y la exploración con escenas sintéticas. La estimación de poses y el entrenamiento de splats con grabaciones X4 quedan pendientes de validación. También quedan pendientes la reconstrucción omnidireccional con rig, las colisiones y la eliminación del camarógrafo y del selfie stick.
+El estimador funciona con CPU. Para usar `--cuda` requiere una compilación de PyCOLMAP con soporte CUDA y una GPU compatible.
+
+```sh
+python -m pip install -r scripts/requirements-reconstruction.txt
+python scripts/reconstruction-poses.py ./trabajo-x4
+```
+
+Se verificaron la preparación de imágenes, la estimación de poses con una secuencia sintética y la exploración con escenas sintéticas. La estimación de poses y el entrenamiento de splats con grabaciones X4 quedan pendientes de validación. También quedan pendientes la reconstrucción omnidireccional con rig, las colisiones y la eliminación del camarógrafo y del selfie stick.
 
 ## Herramientas para revisar el vídeo fuente
 
