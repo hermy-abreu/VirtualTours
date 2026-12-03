@@ -2,6 +2,7 @@ import { categories, navigation, stages } from './es.js';
 import { toursRepository } from './storage.js';
 import { duplicateTour, exportTour, panoramaDimensionsAreValid, importTour, newTour, removeSpace } from './tour.js';
 
+import { mountVideoJoysticks, videoJoysticks } from './video-joysticks.js';
 import { releaseVideo, validateVideo, videoSource } from './video.js';
 
 const app = document.querySelector('#app');
@@ -22,6 +23,7 @@ let selectedLink;
 let placing = false;
 let viewer;
 let panoramaVideo;
+let disposeVideoJoysticks;
 let activeTour;
 let history = [];
 const initialZoom = 100;
@@ -231,9 +233,9 @@ function tourViewer(tour, space) {
     <div class="viewer-heading"><div><h1>${escape(tour.title)}</h1><span>${escape(space.name)} · 360°</span></div>
       <div class="actions">${tour.publicKey ? '' : link('espacios/' + tour.id, 'Editar espacios', 'button glass')}
       ${button('fullscreen', '⛶ <span class="sr-only">Pantalla completa</span>', 'glass')}</div></div>
-    <div id="panorama" class="panorama" aria-label="Panorámica de ${escape(space.name)}"></div>
+    ${space.video ? `<div class="video-viewport"><div id="panorama" class="panorama" aria-label="Panorámica de ${escape(space.name)}"></div>${videoJoysticks}</div>`
+      : `<div id="panorama" class="panorama" aria-label="Panorámica de ${escape(space.name)}"></div>`}
     <div class="viewer-controls">
-      ${space.video ? button('toggle-video', '▶ Reproducir vídeo', 'glass') : ''}
       ${button('map', '▥ Mapa', 'glass')}${button('show-spaces', '▦ Espacios', 'glass')}
       ${button('previous-space', '← <span class="sr-only">Espacio anterior</span>', 'glass')}
       ${button('next-space', '→ <span class="sr-only">Espacio siguiente</span>', 'glass')}
@@ -274,7 +276,7 @@ function help() {
   return `<main class="panel"><h1>Ayuda y configuración</h1><div class="help-layout">
     <nav aria-label="Secciones de ayuda">${link('ayuda', 'Guía rápida', 'button secondary')}${link('ayuda/controles', 'Controles 360°', 'button secondary')}${link('ayuda/configuracion', 'Configuración', 'button secondary')}</nav>
     <div class="help-content">${{
-      controles: '<h2>Controles 360°</h2><p>Arrastra para mirar alrededor con el mouse o con un dedo. Usa la rueda, un gesto de pellizco o los botones de zoom para acercar y alejar. Con el panorama enfocado puedes usar las flechas del teclado.</p><p>Selecciona los puntos azules para pasar a otro espacio. También puedes usar las flechas de navegación, el mapa y la lista de espacios.</p>',
+      controles: '<h2>Controles 360°</h2><p>En vídeos, mantén el joystick izquierdo hacia arriba o abajo para avanzar o retroceder. Al soltarlo, el vídeo se pausa. Usa el joystick derecho o arrastra para mirar alrededor. Usa la rueda, un gesto de pellizco o los botones de zoom para acercar y alejar. Con el panorama enfocado puedes usar las flechas del teclado.</p><p>Selecciona los puntos azules para pasar a otro espacio. También puedes usar las flechas de navegación, el mapa y la lista de espacios.</p>',
       configuracion: '<h2>Configuración</h2><label for="language">Idioma</label><select id="language"><option>Español</option></select><h3>Instalación</h3><p>En Chrome o Edge, usa Instalar desde el menú del navegador. En iPhone, abre Safari y elige Compartir → Añadir a pantalla de inicio.</p><h3>Almacenamiento local</h3><p>Exporta tus recorridos desde Mis recorridos antes de borrar los datos del navegador o cambiar de dispositivo.</p>',
     }[routeParts()[1]] || '<h2>Guía rápida</h2><ol><li>Crea un recorrido y elige una categoría.</li><li>Exporta el vídeo de Insta360 como MP4 360° equirectangular 2:1.</li><li>Sube los vídeos 360° y asigna un nombre a cada espacio.</li><li>Conecta los espacios mediante puntos interactivos.</li><li>Publica localmente o exporta un archivo para compartir.</li></ol>'}</div>
     </div></main>`;
@@ -285,6 +287,8 @@ function routeParts() {
 }
 
 function cleanViewer() {
+  disposeVideoJoysticks?.();
+  disposeVideoJoysticks = undefined;
   viewer?.destroy();
   viewer = undefined;
   if (panoramaVideo) releaseVideo(panoramaVideo);
@@ -301,6 +305,9 @@ function showPanorama(tour, space, editing = false) {
 
   const video = videoSource(imageUrl(space.video), 'auto');
   panoramaVideo = video;
+  if (!editing) {
+    disposeVideoJoysticks = mountVideoJoysticks(document.querySelector('.video-viewport'), video, () => viewer, announce);
+  }
   const container = document.querySelector('#panorama');
   const message = document.createElement('p');
   message.className = 'video-loading';
@@ -764,4 +771,11 @@ try {
 }
 window.addEventListener('hashchange', onRoute);
 onRoute();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(console.error);
+if ('serviceWorker' in navigator) {
+  let currentWorker = navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (currentWorker) announce('Hay una actualización lista. Recarga cuando termines de editar.');
+    currentWorker = navigator.serviceWorker.controller;
+  });
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(console.error);
+}

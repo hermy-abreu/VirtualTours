@@ -183,3 +183,19 @@ a.step-link:hover { color: var(--blue); text-decoration: underline; }
   .viewer-controls { gap: 5px; }
   .viewer-controls .button { padding-inline: 8px; }
 }
+
+.video-viewport { position: relative; min-height: 0; }
+.video-joysticks { position: absolute; z-index: 2; inset: auto 12px 12px; display: flex; justify-content: space-between; pointer-events: none; }
+.video-joysticks > div { display: grid; justify-items: center; gap: 5px; }
+.video-joysticks > div > span { padding: 2px 5px; border-radius: 4px; background: #061b31e0; color: white; font-size: .77rem; }
+.video-stick {
+  pointer-events: auto; touch-action: none; user-select: none;
+  width: clamp(82px, 13vw, 104px); aspect-ratio: 1; display: grid; place-items: center;
+  padding: 0; border: 2px solid #98c8ff; border-radius: 50%; background: #061b31d9; color: white;
+}
+.video-stick span {
+  width: 38%; aspect-ratio: 1; display: grid; place-items: center;
+  border: 1px solid #d8ecff; border-radius: 50%; background: #0879ff; font-size: 1.3rem; pointer-events: none;
+}
+.viewer-frame:fullscreen .video-viewport, .viewer-frame.immersive .video-viewport { flex: 1; }
+.viewer-frame:fullscreen .video-viewport .panorama, .viewer-frame.immersive .video-viewport .panorama { height: 100%; }

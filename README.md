@@ -23,6 +23,13 @@ Abre [http://localhost:4173/VirtualTours/](http://localhost:4173/VirtualTours/).
 4. En **Conexiones**, elige el espacio de destino, pulsa **Añadir punto** y selecciona su posición en la panorámica.
 5. Abre el visor o publica el recorrido localmente para encontrarlo en **Explorar**.
 
+## Joysticks del visor de vídeo
+
+- Mantén el **joystick izquierdo** hacia arriba para avanzar por la grabación o hacia abajo para retroceder. Al soltarlo se fija el fotograma mostrado.
+- Usa el **joystick derecho** o arrastra sobre la panorámica para orientar la vista sin avanzar el vídeo. En escritorio puedes enfocar cada joystick con Tab y mantener las flechas.
+- Los controles aparecen en el visor de vídeo de los recorridos existentes y nuevos, incluso en pantalla completa. Si el navegador bloquea el avance con audio, el visor vuelve a intentarlo en silencio.
+- Cuando hay una nueva versión instalada, recarga la página o cierra y vuelve a abrir la PWA. Los vídeos guardados en IndexedDB siguen disponibles.
+
 Los borradores, vídeos y fotos se guardan con IndexedDB en el dispositivo y perfil del navegador donde se crearon. La capacidad está sujeta a la cuota y política del navegador. **Exportar archivo** genera una copia que puedes guardar o enviar. Para clips largos o de alta resolución, usa **Descargar MP4** en Espacios del recorrido para recuperar cada original sin convertirlo o envolverlo en JSON. El destinatario de una exportación JSON puede abrirla mediante **Mis recorridos → Importar archivo**.
 
 ## GitHub Pages y enlaces públicos
