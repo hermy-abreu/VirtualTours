@@ -1,4 +1,5 @@
 import { categories } from './es.js';
+import { normalizeVideoPoints } from './video-points.js';
 
 export function newTour(category = 'casa') {
   return { id: crypto.randomUUID(), title: '', description: '', category, cover: null, spaces: [], published: false };
@@ -30,16 +31,16 @@ function fileAsDataURL(file) {
   });
 }
 
-export async function exportTour(tour) {
+export async function exportTour(tour, { separateVideos = false } = {}) {
   return {
     ...tour,
-    version: tour.spaces.some(space => space.video) ? 2 : 1,
+    version: separateVideos ? 3 : tour.spaces.some(space => space.video) ? 2 : 1,
     cover: await fileAsDataURL(tour.cover),
-    spaces: await Promise.all(tour.spaces.map(async space => ({
+    spaces: await Promise.all(tour.spaces.map(async ({ video, image, ...space }) => ({
       ...space,
-      ...(space.video
-        ? { video: await fileAsDataURL(space.video) }
-        : { image: await fileAsDataURL(space.image) }),
+      ...(video
+        ? separateVideos ? { videoFile: space.filename } : { video: await fileAsDataURL(video) }
+        : { image: await fileAsDataURL(image) }),
     }))),
   };
 }
@@ -56,8 +57,20 @@ function decodeMedia(value, type) {
   return new Blob([bytes], { type: header[1] });
 }
 
-export function importTour(data, { preserveSpaceIds = false } = {}) {
-  if (![1, 2].includes(data?.version) || typeof data.title !== 'string' || !data.title.trim()
+function importSpaceMedia(space, version, resolveVideo) {
+  if (version === 3 && (space.videoFile || space.videoUrl)) {
+    const videoUrl = resolveVideo?.(space);
+    if (!videoUrl) throw new Error('Publica esta ficha con el comando catalogo para asociar los vídeos originales.');
+    return { videoUrl, points: normalizeVideoPoints(space.points) };
+  }
+  if (version === 2 && space.video) {
+    return { video: decodeMedia(space.video, 'video'), points: normalizeVideoPoints(space.points) };
+  }
+  return { image: decodeMedia(space.image, 'image') };
+}
+
+export function importTour(data, { preserveSpaceIds = false, resolveVideo } = {}) {
+  if (![1, 2, 3].includes(data?.version) || typeof data.title !== 'string' || !data.title.trim()
       || !Array.isArray(data.spaces) || !Object.hasOwn(categories, data.category)) {
     throw new Error('Selecciona un archivo exportado desde VirtualTours.');
   }
@@ -78,14 +91,15 @@ export function importTour(data, { preserveSpaceIds = false } = {}) {
       id: ids.get(space.id),
       name: String(space.name || 'Espacio'),
       filename: String(space.filename || ''),
-      ...(data.version === 2 && space.video
-        ? { video: decodeMedia(space.video, 'video') }
-        : { image: decodeMedia(space.image, 'image') }),
+      ...importSpaceMedia(space, data.version, resolveVideo),
       links: (Array.isArray(space.links) ? space.links : [])
-        .filter(link => ids.has(link.target) && link.target !== space.id
+        .filter(link => link && ids.has(link.target) && link.target !== space.id
           && Number.isFinite(link.pitch) && Math.abs(link.pitch) <= 90
           && Number.isFinite(link.yaw) && Math.abs(link.yaw) <= 180)
-        .map(link => ({ id: crypto.randomUUID(), target: ids.get(link.target), pitch: link.pitch, yaw: link.yaw })),
+        .map(link => ({
+          id: crypto.randomUUID(), target: ids.get(link.target), pitch: link.pitch, yaw: link.yaw,
+          ...(Number.isFinite(link.targetTime) && link.targetTime > 0 && { targetTime: link.targetTime }),
+        })),
     })),
   };
 }

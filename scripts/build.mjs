@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
@@ -16,6 +16,10 @@ const files = (await readdir('dist', { recursive: true, withFileTypes: true }))
   .filter(entry => entry.isFile())
   .map(entry => join(entry.parentPath, entry.name).slice(5))
   .sort();
+// Stream published MP4s from hosting rather than filling offline caches with them.
+if (await access('media').then(() => true, () => false)) {
+  await cp('media', 'dist/media', { recursive: true });
+}
 const digest = createHash('sha256');
 for (const path of files) digest.update(await readFile(join('dist', path)));
 const worker = await readFile('sw.js', 'utf8');

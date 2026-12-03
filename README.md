@@ -1,10 +1,10 @@
 # VirtualTours
 
-PWA en español para crear, editar y visualizar recorridos panorámicos 360° de casas, edificios y lugares visitados. La aplicación usa Pannellum y se sirve como archivos estáticos.
+PWA en español para crear, editar y visualizar recorridos 360° de casas, edificios y lugares visitados. Usa Pannellum y archivos estáticos en GitHub Pages. La rama `desarrollo/video-navegacion` contiene las funciones descritas en este README para revisión.
 
 ## Ejecutar
 
-Requiere Node.js 22 o posterior.
+Requiere Node.js 22 o posterior. El comando de salida 4K también requiere FFmpeg y FFprobe con `libx264`.
 
 ```sh
 npm ci
@@ -13,37 +13,51 @@ npm run build
 npm run preview
 ```
 
-Abre [http://localhost:4173/VirtualTours/](http://localhost:4173/VirtualTours/). La compilación está en `dist/`. El servidor de previsualización se usa durante el desarrollo. GitHub Pages sirve directamente el resultado de la compilación.
+Abre [http://localhost:4173/VirtualTours/](http://localhost:4173/VirtualTours/). La compilación queda en `dist/`.
 
-## Crear un recorrido
+## Importar desde la Insta360 X4
 
-1. Exporta desde Insta360 Studio o la app Insta360 como vídeo 360° equirectangular 2:1 en MP4. H.264 ofrece mayor compatibilidad de reproducción. El navegador comprueba que puede leer el archivo y que mide al menos 512 píxeles de ancho.
-2. En **Crear recorrido**, introduce el título, la descripción, el tipo y una portada opcional.
-3. En **Espacios del recorrido**, sube los vídeos 360° directamente, ponles nombre y ordénalos. También puedes seguir usando fotos panorámicas JPEG, PNG o WebP.
-4. En **Conexiones**, elige el espacio de destino, pulsa **Añadir punto** y selecciona su posición en la panorámica.
-5. Abre el visor o publica el recorrido localmente para encontrarlo en **Explorar**.
+1. En Insta360 Studio exporta **Vídeo 360°**, en **MP4 equirectangular 2:1**. Usa H.264 para mayor compatibilidad de reproducción y conserva los archivos `.insv` de la cámara fuera de la aplicación.
+2. En **Crear recorrido**, introduce el título, la categoría y una portada opcional. En **Espacios del recorrido → Subir vídeo 360°**, selecciona los MP4. También puedes agregar panoramas JPEG, PNG o WebP.
+3. La app comprueba que el navegador puede leer el vídeo, su duración y sus dimensiones. La proporción 2:1 es un requisito de importación. La app interpreta la imagen como equirectangular.
+4. **Ver** abre el visor. **Descargar MP4** recupera exactamente el archivo que seleccionaste. La app conserva el original en IndexedDB, en el navegador y dispositivo usados para importarlo. Guarda también una copia fuera del navegador.
 
-Los borradores, vídeos y fotos se guardan con IndexedDB en el dispositivo y perfil del navegador donde se crearon. La capacidad está sujeta a la cuota y política del navegador. **Exportar archivo** genera una copia que puedes guardar o enviar. Para clips largos o de alta resolución, usa **Descargar MP4** en Espacios del recorrido para recuperar cada original sin convertirlo o envolverlo en JSON. El destinatario de una exportación JSON puede abrirla mediante **Mis recorridos → Importar archivo**.
+## Puntos, conexiones y desplazamiento
 
-## GitHub Pages y enlaces públicos
+- En **Conexiones**, selecciona el clip y pulsa **Generar puntos** para crear posiciones a intervalos de diez segundos, o mayores en clips largos. Usa la barra de tiempo y **Añadir punto aquí** para elegir una posición concreta. Puedes eliminar cualquiera seleccionándolo de la lista.
+- En el visor, **Punto anterior** y **Siguiente punto** desplazan el clip hacia atrás o adelante. Las flechas **Espacio anterior** y **Espacio siguiente** cambian de espacio. Al volver de una conexión se recupera la posición desde la que saliste.
+- En un punto interactivo de la panorámica, puedes elegir el espacio de destino y una posición de llegada de ese clip. La transición abre ese instante, con un fundido de entrada cuando el navegador tiene permitido animar.
+- Los puntos se basan en el tiempo de grabación. Para un buen recorrido, elige momentos donde la cámara se detiene o muestra con claridad un acceso.
 
-En el repositorio de GitHub abre **Settings → Pages** y elige **GitHub Actions** como fuente. El workflow se ejecuta al actualizar `main` o desde la pestaña **Actions**. GitHub muestra la URL tras el despliegue.
+## Copia de reproducción 4K
 
-El catálogo público se gestiona con los archivos estáticos del sitio. Si quieres publicar un recorrido en ese catálogo, exporta su archivo y añade el contenido con el siguiente comando. Las fotografías del recorrido pasarán a ser públicas al publicar estos cambios.
+La PWA usa la resolución original del medio según lo que admitan el navegador y el dispositivo. Para preparar una copia de reproducción **4096 × 2048**, ejecuta lo siguiente con un MP4 equirectangular de esa resolución o mayor.
 
 ```sh
-npm run catalogo -- mi-recorrido ruta/al/recorrido.virtualtours.json
+npm run video:4k -- ./original.mp4 ./reproduccion-4k.mp4
 ```
 
-Revisa y publica el cambio de `catalog.json` en `main`. El recorrido aparecerá en **Explorar** y podrá abrirse desde la ruta `#publico/mi-recorrido`. En el visor público, **Compartir enlace** copia la dirección del espacio actual. Este mecanismo es provisional y está pensado para un catálogo pequeño.
+La salida es H.264 y se escribe en un archivo nuevo. El comando conserva el encuadre 360°, evita ampliar fuentes de menor resolución y deja intacto el original. La copia sí se recodifica. Su resolución de trama es 4K, mientras que la resolución que se ve al mirar en una dirección depende también del zoom y la pantalla.
 
-La aplicación se puede instalar desde navegadores compatibles. En iPhone, abre el sitio con Safari y utiliza **Compartir → Añadir a pantalla de inicio**. Tras la primera carga, el service worker guarda la aplicación para uso sin conexión.
+## Compartir y publicar
 
-## Arquitectura
+- **Publicar en este navegador** muestra el recorrido en **Explorar** dentro del mismo perfil.
+- **Exportar archivo** genera un JSON autocontenido para **Mis recorridos → Importar archivo**, apropiado para fotos y clips pequeños. Para proyectos con clips grandes, conserva los MP4 originales y usa la ficha pública.
+- Para compartir un enlace público, pulsa **Exportar ficha pública** en **Publicación**. Coloca los MP4 con los nombres de archivo de la ficha en una carpeta. Puedes usar copias 4K en esa carpeta y guardar los originales aparte.
 
-- `src/tour.js` contiene el modelo de recorridos, conexiones y formato de intercambio.
-- `src/storage.js` proporciona la interfaz de persistencia local. Una futura integración puede implementar el mismo contrato con Firestore para metadatos, Storage para multimedia y Authentication para acceso.
-- `src/es.js` centraliza la navegación, las categorías y las etapas del asistente. El resto de los textos de interfaz está en español y puede extraerse al incorporar otro idioma.
-- El editor de vídeo futuro puede incorporarse como módulo de procesamiento independiente con entrada y salida de archivos. La vista previa reproduce los clips 360° exportados de la cámara. La generación de recorridos mediante GPU aún requiere una integración que reciba esos originales y procese los clips. La investigación de eliminación del camarógrafo queda pendiente de las pruebas A y B de Insta360 X4.
+```sh
+npm run catalogo -- mi-recorrido ./recorrido.publicacion.json ./mp4-para-publicar
+```
+
+El catálogo admite también archivos autocontenidos anteriores. El comando registra el recorrido en `catalog.json` y guarda los vídeos como archivos independientes bajo `media/` para que el visor los descargue por separado. Si el repositorio es público, estos archivos quedarán disponibles al publicarlo. GitHub tiene límites de tamaño para archivos y sitios. Usa un almacenamiento de medios para vídeos que excedan esos límites cuando se active la integración en la nube.
+
+Revisa y publica `catalog.json` y sus archivos de `media/` con el flujo de GitHub Pages. La ruta `#publico/mi-recorrido` abre el recorrido después del despliegue. **Compartir enlace** copia un enlace al espacio y al instante actual del vídeo. El service worker guarda la aplicación para uso sin conexión. Los vídeos públicos separados se reproducen desde el alojamiento.
+
+## Preparación para Firebase y procesamiento de vídeo
+
+- **Modelo.** Los espacios guardan puntos en segundos. Las conexiones referencian identificadores de espacio y un tiempo de llegada opcional. Las fichas separan las referencias de los MP4. Los recorridos ya guardados y los archivos de intercambio de las versiones 1 y 2 siguen siendo compatibles.
+- **Persistencia.** `src/storage.js` expone `list`, `save` y `remove` para los recorridos locales. `src/public-catalog.js` carga las fichas del catálogo. `importTour` recibe un resolvedor de referencias de vídeo, lo que permite a un futuro adaptador devolver URLs de Storage sin cambiar el modelo de navegación ni el visor.
+- **Firebase pendiente.** Usar Authentication para identificar al propietario, Firestore para metadatos, espacios y conexiones, y Storage para los originales privados y las copias compartibles. Mantener una referencia distinta para cada original y cada derivado. La futura publicación debe comprobar que los medios terminaron de cargarse antes de exponer la ficha. Queda pendiente configurar un proyecto y validar permisos y subidas reanudables.
+- **Procesamiento posterior.** El módulo independiente recibirá una referencia de sólo lectura al MP4 original y devolverá una nueva referencia de reproducción. El script 4K ya usa ese flujo de entrada y salida con archivos locales. La retirada del camarógrafo y del selfie stick queda para la última etapa, cuando se puedan medir resultados con las pruebas A y B. Queda pendiente validar clips reales de la X4 y dispositivos iOS y Android.
 
 Fotografía de la pantalla de inicio disponible en [Unsplash](https://images.unsplash.com/photo-1470770841072-f978cf4d019e).
