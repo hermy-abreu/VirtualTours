@@ -183,3 +183,16 @@ a.step-link:hover { color: var(--blue); text-decoration: underline; }
   .viewer-controls { gap: 5px; }
   .viewer-controls .button { padding-inline: 8px; }
 }
+
+.video-timeline {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 9px 12px; background: #09233c; color: white;
+}
+.video-timeline #video-time { flex: 1 1 112px; width: auto; min-height: 32px; padding: 0; accent-color: #398bff; }
+.video-timeline output { min-width: 3ch; font-variant-numeric: tabular-nums; }
+.video-timeline select { width: auto; max-width: 100%; }
+.video-timeline .secondary { color: #071b31; }
+@media (prefers-reduced-motion: no-preference) {
+  .panorama-arrival .pnlm-render-container { animation: panorama-arrival .22s ease-out backwards; }
+}
+@keyframes panorama-arrival { from { opacity: 0; } }
