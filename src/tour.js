@@ -37,6 +37,7 @@ export async function exportTour(tour) {
     cover: await fileAsDataURL(tour.cover),
     spaces: await Promise.all(tour.spaces.map(async space => ({
       ...space,
+      ...(space.processedVideo && { processedVideo: await fileAsDataURL(space.processedVideo) }),
       ...(space.video
         ? { video: await fileAsDataURL(space.video) }
         : { image: await fileAsDataURL(space.image) }),
@@ -79,7 +80,10 @@ export function importTour(data, { preserveSpaceIds = false } = {}) {
       name: String(space.name || 'Espacio'),
       filename: String(space.filename || ''),
       ...(data.version === 2 && space.video
-        ? { video: decodeMedia(space.video, 'video'), muted: space.muted === true }
+        ? {
+          video: decodeMedia(space.video, 'video'), muted: space.muted === true,
+          ...(space.processedVideo && { processedVideo: decodeMedia(space.processedVideo, 'video') }),
+        }
         : { image: decodeMedia(space.image, 'image') }),
       links: (Array.isArray(space.links) ? space.links : [])
         .filter(link => ids.has(link.target) && link.target !== space.id

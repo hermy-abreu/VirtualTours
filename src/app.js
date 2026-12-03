@@ -3,7 +3,7 @@ import { toursRepository } from './storage.js';
 import { duplicateTour, exportTour, panoramaDimensionsAreValid, importTour, newTour, removeSpace } from './tour.js';
 
 import { mountVideoJoysticks, videoJoysticks } from './video-joysticks.js';
-import { releaseVideo, validateVideo, videoSource } from './video.js';
+import { releaseVideo, validateProcessedVideo, validateVideo, videoSource } from './video.js';
 
 const app = document.querySelector('#app');
 const status = document.querySelector('#status');
@@ -24,6 +24,7 @@ let placing = false;
 let viewer;
 let panoramaVideo;
 let disposeVideoJoysticks;
+let copyAttachment;
 let activeTour;
 let history = [];
 const initialZoom = 100;
@@ -159,9 +160,10 @@ function silenceChoice({ id, name, checked = false, spaceId }) {
 function spaces() {
   return `<div class="heading"><h1>Espacios del recorrido</h1><div class="actions">${silenceChoice({ id: 'upload-silence', name: 'Silencio al subir vídeo' })}
       ${button('upload', '＋ Subir vídeo 360°', 'primary')} ${button('upload-image', 'Agregar foto 360°')}</div></div>
+    <input id="processed-video" type="file" accept="video/mp4,.mp4" hidden>
     <input id="panoramas-videos" type="file" accept="video/mp4,.mp4" multiple hidden>
     <input id="panoramas" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
-    <p class="muted">Sube vídeos 360° equirectangulares 2:1 en MP4. Recomendamos H.264 para reproducirlos en más dispositivos. El archivo original se guarda en este navegador.</p>
+    <p class="muted">Sube vídeos 360° equirectangulares 2:1 en MP4. Recomendamos H.264 para reproducirlos en más dispositivos. El original se guarda en este navegador. Puedes adjuntar una copia del MP4 procesada externamente.</p>
     <ol class="space-list">${draft.spaces.map((space, index) => `<li>
       ${spaceThumbnail(space)}
       <div class="space-name"><strong>${escape(space.name)}</strong><small>${escape(space.filename)}</small></div>
@@ -169,6 +171,7 @@ function spaces() {
         ${index > 0 ? button('up', '↑ <span class="sr-only">Subir</span>', 'icon', space.id) : ''}
         ${index < draft.spaces.length - 1 ? button('down', '↓ <span class="sr-only">Bajar</span>', 'icon', space.id) : ''}
         ${button('preview', 'Ver', 'icon', space.id)}
+        ${space.video ? button('attach-processed', space.processedVideo ? 'Cambiar copia procesada' : 'Adjuntar copia procesada', 'icon', space.id) : ''}
         ${space.video ? silenceChoice({ id: 'silence-' + space.id, name: 'Silencio para ' + space.name,
           checked: space.muted, spaceId: space.id }) + button('download-video', 'Descargar MP4', 'icon', space.id) : ''}
         ${button('rename', 'Editar', 'icon', space.id)}
@@ -237,14 +240,20 @@ function spaceStrip(tour, id, action) {
     </button>`).join('')}</div>`;
 }
 
-function tourViewer(tour, space) {
+function tourViewer(tour, space, usingCopy) {
+  const path = tour.publicKey ? 'publico/' + tour.publicKey : 'ver/' + tour.id;
+  const originalRoute = path + '/' + space.id;
+  const copyControl = space.processedVideo
+    ? link(usingCopy ? originalRoute : originalRoute + '/procesado',
+      usingCopy ? 'Ver original' : 'Ver copia procesada', 'button glass') : '';
   return `<main class="viewer-frame" id="viewer-frame">
-    <div class="viewer-heading"><div><h1>${escape(tour.title)}</h1><span>${escape(space.name)} · 360°</span></div>
+    <div class="viewer-heading"><div><h1>${escape(tour.title)}</h1><span>${escape(space.name)} · 360°${usingCopy ? ' · Copia procesada' : ''}</span></div>
       <div class="actions">${tour.publicKey ? '' : link('espacios/' + tour.id, 'Editar espacios', 'button glass')}
       ${button('fullscreen', '⛶ <span class="sr-only">Pantalla completa</span>', 'glass')}</div></div>
     ${space.video ? `<div class="video-viewport"><div id="panorama" class="panorama" aria-label="Panorámica de ${escape(space.name)}"></div>${videoJoysticks}</div>`
       : `<div id="panorama" class="panorama" aria-label="Panorámica de ${escape(space.name)}"></div>`}
     <div class="viewer-controls">
+      ${copyControl}
       ${button('map', '▥ Mapa', 'glass')}${button('show-spaces', '▦ Espacios', 'glass')}
       ${button('previous-space', '← <span class="sr-only">Espacio anterior</span>', 'glass')}
       ${button('next-space', '→ <span class="sr-only">Espacio siguiente</span>', 'glass')}
@@ -306,13 +315,13 @@ function cleanViewer() {
   urls.clear();
 }
 
-function showPanorama(tour, space, editing = false) {
+function showPanorama(tour, space, editing = false, usingCopy = false) {
   if (!space.video) {
     mountPanorama(tour, space, imageUrl(space.image), editing);
     return;
   }
 
-  const video = videoSource(imageUrl(space.video), 'auto');
+  const video = videoSource(imageUrl(usingCopy ? space.processedVideo : space.video), 'auto');
   video.muted = space.muted === true;
   panoramaVideo = video;
   if (!editing) {
@@ -418,7 +427,7 @@ function mountPanorama(tour, space, source, editing) {
 
 function render() {
   cleanViewer();
-  const [screen, id, spaceId] = routeParts();
+  const [screen, id, spaceId, variant] = routeParts();
   let content;
   let panorama;
   let nav = screen;
@@ -442,7 +451,11 @@ function render() {
       activeTour = tour;
       selectedSpace = space.id;
       if (screen.startsWith('mapa')) content = map(tour, space);
-      else { content = tourViewer(tour, space); panorama = [tour, space]; }
+      else {
+        const usingCopy = variant === 'procesado' && Boolean(space.processedVideo);
+        content = tourViewer(tour, space, usingCopy);
+        panorama = [tour, space, false, usingCopy];
+      }
     } else {
       content = '<main class="panel"><h1>Recorrido no disponible</h1><p>Abre un recorrido del catálogo o importa su archivo en Mis recorridos.</p>' + link('recorridos', 'Mis recorridos') + '</main>';
     }
@@ -601,6 +614,22 @@ app.addEventListener('change', event => {
       }
     });
   }
+  if (input.id === 'processed-video' && input.files.length && copyAttachment) {
+    const file = input.files[0];
+    const { tour, space } = copyAttachment;
+    copyAttachment = undefined;
+    input.value = '';
+    perform(async () => {
+      if (!/\.mp4$/i.test(file.name)) throw new Error('Selecciona una copia MP4.');
+      const copy = file.type === 'video/mp4' ? file : new File([file], file.name, { type: 'video/mp4' });
+      await validateProcessedVideo(space.video, copy);
+      await changeDraft(updated => {
+        updated.spaces.find(item => item.id === space.id).processedVideo = copy;
+      }, tour);
+      if (location.hash === '#espacios/' + tour.id) render();
+      announce('Copia procesada adjuntada. El MP4 original sigue disponible.');
+    });
+  }
   if (input.id === 'connection') {
     selectedLink = input.value;
     placing = false;
@@ -640,7 +669,8 @@ app.addEventListener('change', event => {
     for (const space of tour.spaces) {
       const media = space.video || space.image;
       const file = new File([media], space.filename || space.name, { type: media.type });
-      if (space.video) await validateVideo(file);
+      if (space.processedVideo) await validateProcessedVideo(file, space.processedVideo);
+      else if (space.video) await validateVideo(file);
       else await validateImage(file, true);
     }
     await save(tour);
@@ -652,6 +682,11 @@ app.addEventListener('change', event => {
 const actions = {
   import: () => document.querySelector('#import-file').click(),
   upload: () => document.querySelector('#panoramas-videos').click(),
+  'attach-processed'(id) {
+    if (busy) return;
+    copyAttachment = { tour: draft, space: draft.spaces.find(item => item.id === id) };
+    document.querySelector('#processed-video').click();
+  },
   'upload-image': () => document.querySelector('#panoramas').click(),
   'download-video'(id) {
     const space = draft.spaces.find(item => item.id === id);
@@ -779,7 +814,7 @@ app.addEventListener('click', event => {
   const target = event.target.closest('button[data-action]');
   const action = actions[target?.dataset.action];
   if (!action) return;
-  if (['import', 'upload', 'upload-image'].includes(target.dataset.action)) action();
+  if (['import', 'upload', 'upload-image', 'attach-processed'].includes(target.dataset.action)) action(target.dataset.value);
   else perform(() => action(target.dataset.value));
 });
 

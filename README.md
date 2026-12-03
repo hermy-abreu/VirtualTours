@@ -56,3 +56,20 @@ La aplicación se puede instalar desde navegadores compatibles. En iPhone, abre 
 - El editor de vídeo futuro puede incorporarse como módulo de procesamiento independiente con entrada y salida de archivos. La vista previa reproduce los clips 360° exportados de la cámara. La generación de recorridos mediante GPU aún requiere una integración que reciba esos originales y procese los clips. La investigación de eliminación del camarógrafo queda pendiente de las pruebas A y B de Insta360 X4.
 
 Fotografía de la pantalla de inicio disponible en [Unsplash](https://images.unsplash.com/photo-1470770841072-f978cf4d019e).
+
+## Eliminación de personas · Prueba de desarrollo
+
+El procesador experimental trabaja con MP4 equirectangulares 2:1 de velocidad constante, tanto de recorridos existentes como nuevos. Detecta la clase persona con DeepLab v3 en recortes solapados que cubren la unión horizontal del panorama, y rellena el área marcada con OpenCV. Conserva las dimensiones, la frecuencia de imagen y la pista de audio en una copia H.264. Los archivos originales se usan como entrada de solo lectura.
+
+1. Desde **Espacios del recorrido**, usa **Descargar MP4** para obtener el original.
+2. En un entorno Python compatible con MediaPipe, instala las dependencias y obtén el [modelo DeepLab v3 de MediaPipe](https://storage.googleapis.com/mediapipe-models/image_segmenter/deeplab_v3/float32/1/deeplab_v3.tflite). Se requieren FFmpeg y FFprobe.
+3. Procesa el archivo en una ruta de salida nueva.
+
+```sh
+python -m pip install -r processing/requirements.txt
+python processing/remove_people.py original.mp4 copia-procesada.mp4 --model deeplab_v3.tflite
+```
+
+En la rama de desarrollo, usa **Adjuntar copia procesada** junto al vídeo. En el visor puedes alternar entre **Ver original** y **Ver copia procesada**. Ambos archivos permanecen en el navegador y se incluyen al exportar el recorrido. Revisa la copia antes de incluirla en una publicación. El proceso se ejecuta fuera de la PWA por ahora, con CPU y sin subir vídeos automáticamente.
+
+Este método rellena cada fotograma por separado. Puede dejar personas sin detectar, parpadeo o artefactos, especialmente alrededor del nadir o si alguien cubre una zona extensa. Queda pendiente probar con clips reales de la Insta360 X4 y evaluar un modelo de relleno temporal en GPU para mantener el fondo coherente cuando se mueve la cámara.

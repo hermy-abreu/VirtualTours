@@ -33,8 +33,20 @@ export async function validateVideo(file) {
     if (!panoramaDimensionsAreValid(video.videoWidth, video.videoHeight)) {
       throw new Error(`${file.name}: se requiere un vídeo 360° equirectangular 2:1 de al menos 512 px de ancho.`);
     }
+    if (!Number.isFinite(video.duration) || video.duration <= 0) {
+      throw new Error(`${file.name}: no se pudo determinar la duración del vídeo.`);
+    }
+    return { width: video.videoWidth, height: video.videoHeight, duration: video.duration };
   } finally {
     releaseVideo(video);
     URL.revokeObjectURL(url);
+  }
+}
+
+
+export async function validateProcessedVideo(original, processed) {
+  const [source, result] = await Promise.all([validateVideo(original), validateVideo(processed)]);
+  if (source.width !== result.width || source.height !== result.height || Math.abs(source.duration - result.duration) > 0.15) {
+    throw new Error('La copia procesada debe conservar las dimensiones y duración del original.');
   }
 }
