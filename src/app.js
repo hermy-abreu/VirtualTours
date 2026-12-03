@@ -2,6 +2,9 @@ import { categories, navigation, stages } from './es.js';
 import { toursRepository } from './storage.js';
 import { duplicateTour, exportTour, panoramaDimensionsAreValid, importTour, newTour, removeSpace } from './tour.js';
 
+import { adjacentVideoPoint, generateVideoPoints, normalizeVideoPoints, videoTimeLabel } from './video-points.js';
+import { spatialFormat } from './spatial-format.js';
+import { readPublicCatalog } from './public-catalog.js';
 import { releaseVideo, validateVideo, videoSource } from './video.js';
 
 const app = document.querySelector('#app');
@@ -21,6 +24,8 @@ let selectedSpace;
 let selectedLink;
 let placing = false;
 let viewer;
+let disposeSpatial;
+let spatialRequest;
 let panoramaVideo;
 let activeTour;
 let history = [];
@@ -48,7 +53,7 @@ function imageUrl(blob) {
 }
 
 function spaceThumbnail(space) {
-  if (space.video) return '<i class="video-thumbnail" aria-hidden="true">▶</i>';
+  if (space.video || space.videoUrl) return '<i class="video-thumbnail" aria-hidden="true">▶</i>';
   return `<img src="${imageUrl(space.image)}" alt="">`;
 }
 
@@ -149,21 +154,52 @@ function information() {
 
 function spaces() {
   return `<div class="heading"><h1>Espacios del recorrido</h1>${button('upload', '＋ Subir vídeo 360°', 'primary')} ${button('upload-image', 'Agregar foto 360°')}</div>
+    <input id="spatial-file" type="file" accept=".glb,.ply,.spz,.splat" hidden>
     <input id="panoramas-videos" type="file" accept="video/mp4,.mp4" multiple hidden>
     <input id="panoramas" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
-    <p class="muted">Sube vídeos 360° equirectangulares 2:1 en MP4. Recomendamos H.264 para reproducirlos en más dispositivos. El archivo original se guarda en este navegador.</p>
+    <p class="muted">Sube vídeos 360° equirectangulares 2:1 en MP4. Recomendamos H.264 para reproducirlos en más dispositivos. El original se guarda en este navegador. Usa <strong>Adjuntar escena 3D</strong> cuando tengas el resultado de reconstrucción.</p>
     <ol class="space-list">${draft.spaces.map((space, index) => `<li>
       ${spaceThumbnail(space)}
-      <div class="space-name"><strong>${escape(space.name)}</strong><small>${escape(space.filename)}</small></div>
+      <div class="space-name"><strong>${escape(space.name)}</strong><small>${escape(space.filename)}${space.videoMetadata ? ` · ${space.videoMetadata.width} × ${space.videoMetadata.height}` : ''}</small></div>
       <div class="actions">
         ${index > 0 ? button('up', '↑ <span class="sr-only">Subir</span>', 'icon', space.id) : ''}
         ${index < draft.spaces.length - 1 ? button('down', '↓ <span class="sr-only">Bajar</span>', 'icon', space.id) : ''}
-        ${button('preview', 'Ver', 'icon', space.id)}
+        ${button('preview', space.video || space.scene3d ? 'Explorar espacio' : 'Ver panorama', 'icon', space.id)}
+        ${space.video ? button('source-preview', 'Ver MP4 fuente', 'icon', space.id) : ''}
+        ${button('attach-spatial', space.scene3d ? 'Cambiar escena 3D' : 'Adjuntar escena 3D', 'icon', space.id)}
         ${space.video ? button('download-video', 'Descargar MP4', 'icon', space.id) : ''}
         ${button('rename', 'Editar', 'icon', space.id)}
         ${button('remove-space', 'Eliminar', 'icon danger', space.id)}
       </div></li>`).join('')}</ol>
     ${draft.spaces.length ? '' : '<div class="empty">Sube el primer vídeo o agrega una foto panorámica para continuar.</div>'}`;
+}
+
+function videoPointOptions(space, includeStart = false) {
+  const points = normalizeVideoPoints([...(includeStart ? [0] : []), ...(space.points || [])]);
+  return points.map(point => `<option value="${point}">${videoTimeLabel(point)}</option>`).join('');
+}
+
+function timeline(space, editing) {
+  return `<div class="video-timeline ${editing ? 'editor-video-controls' : ''}">
+    ${editing ? button('toggle-video', '▶ Reproducir vídeo') : ''}
+    ${button('previous-point', '← Punto anterior', editing ? 'secondary' : 'glass')}
+    <input id="video-time" type="range" min="0" max="0" step="0.01" value="0" aria-label="Posición en el vídeo" disabled>
+    <output id="video-elapsed" for="video-time">0:00</output>
+    ${button('next-point', 'Siguiente punto →', editing ? 'secondary' : 'glass')}
+    <select id="video-points" aria-label="Puntos de navegación">
+      <option value="">Ir a un punto…</option>${videoPointOptions(space)}
+    </select>
+    ${editing ? `<div class="actions">
+      ${button('generate-points', 'Generar puntos', 'primary')}
+      ${button('add-video-point', 'Añadir punto aquí')}
+      ${button('remove-video-point', 'Eliminar punto', 'secondary danger')}
+    </div>` : ''}
+  </div>`;
+}
+
+function destinationTimes(space, time = 0) {
+  const options = space?.video ? videoPointOptions(space, true) : '<option value="0">Inicio</option>';
+  return time ? options.replace(`value="${time}"`, `value="${time}" selected`) : options;
 }
 
 function connections() {
@@ -173,9 +209,9 @@ function connections() {
   const targets = draft.spaces.filter(item => item.id !== space.id);
   const current = space.links.find(item => item.id === selectedLink);
   return `<h1>Conectar espacios</h1>
-    <p class="muted">${targets.length ? 'Elige el destino y coloca el punto sobre la puerta o el paso en la panorámica.' : 'Agrega otro espacio para crear una conexión.'}</p>
+    <p class="muted">${targets.length ? 'Elige el destino y coloca el punto sobre la puerta o el paso en la panorámica.' : 'Puedes crear puntos dentro de este vídeo. Agrega otro espacio para conectarlos entre sí.'}</p>
     <div id="panorama" class="panorama editor" aria-label="Editor panorámico"></div>
-    ${space.video ? `<div class="editor-video-controls">${button('toggle-video', '▶ Reproducir vídeo')}</div>` : ''}
+    ${space.video ? timeline(space, true) : ''}
     ${spaceStrip(draft, space.id, 'select-space')}
     ${targets.length ? `<div class="connection-controls">
       <label for="connection">Punto interactivo</label>
@@ -184,6 +220,8 @@ function connections() {
       </select>
       <label for="target">Destino</label>
       <select id="target">${targets.map(item => `<option value="${item.id}" ${item.id === current?.target ? 'selected' : ''}>${escape(item.name)}</option>`).join('')}</select>
+      <label for="target-time">Llegada</label>
+      <select id="target-time">${destinationTimes(targets.find(item => item.id === current?.target) || targets[0], current?.targetTime)}</select>
       ${button('place', current ? 'Mover punto' : 'Añadir punto', 'primary')}
       ${current ? button('save-target', 'Guardar destino') + button('delete-link', 'Eliminar punto', 'secondary danger') : ''}
     </div>` : ''}`;
@@ -198,6 +236,7 @@ function publication() {
     <div class="actions">
       ${button('publish', draft.published ? 'Retirar de Explorar' : 'Publicar en este navegador', 'primary')}
       ${button('export', 'Exportar archivo', 'secondary', draft.id)}
+      ${draft.spaces.some(space => space.video) ? button('export-public', 'Exportar ficha pública') : ''}
       ${link('ver/' + draft.id, 'Abrir visor', 'button secondary')}
     </div>`;
 }
@@ -226,6 +265,41 @@ function spaceStrip(tour, id, action) {
     </button>`).join('')}</div>`;
 }
 
+function spatialScreen(tour, space) {
+  const source = tour.publicKey ? 'fuente-publica/' + tour.publicKey : 'fuente/' + tour.id;
+  return `<main class="viewer-frame" id="viewer-frame">
+    <div class="viewer-heading"><div><h1>${escape(tour.title)}</h1><span>${escape(space.name)} · 3D</span></div>
+      <div class="actions">
+        ${tour.publicKey ? '' : link('espacios/' + tour.id, 'Editar espacios', 'button glass')}
+        ${space.scene3d ? button('fullscreen', '⛶ <span class="sr-only">Pantalla completa</span>', 'glass') : ''}
+      </div></div>
+    ${space.scene3d ? `<div class="spatial-stage" id="spatial-stage">
+      <canvas tabindex="0" aria-label="Escena 3D. Arrastra para mirar. Usa las flechas para moverte."></canvas>
+      <p class="spatial-status" role="status" data-spatial-status>Cargando escena 3D…</p>
+      <div class="spatial-controls" data-spatial-controls hidden>
+        <div class="spatial-joystick" data-joystick aria-hidden="true"><span></span></div>
+        <div class="spatial-actions">
+          <button type="button" class="button glass" data-direction="rise">Subir</button>
+          <button type="button" class="button glass" data-direction="fall">Bajar</button>
+          <button type="button" class="button glass" data-direction="roll-left" aria-label="Inclinar a la izquierda">↶</button>
+          <button type="button" class="button glass" data-direction="roll-right" aria-label="Inclinar a la derecha">↷</button>
+          <button type="button" class="button glass" data-spatial-reset>Volver al inicio</button>
+        </div>
+      </div>
+    </div>` : `<div class="spatial-pending">
+      <h2>Reconstrucción 3D pendiente</h2>
+      <p>Procesa el vídeo fuente externamente y adjunta la escena resultante a este espacio.</p>
+    </div>`}
+    <div class="viewer-controls">
+      ${button('map', '▥ Mapa', 'glass')}
+      ${button('show-spaces', '▦ Espacios', 'glass')}
+      ${space.video || space.videoUrl ? link(source + '/' + space.id, 'Ver vídeo fuente', 'button glass') : ''}
+      ${tour.publicKey && space.scene3d ? button('share', 'Compartir enlace', 'glass') : ''}
+    </div>
+    <div id="viewer-spaces" hidden>${spaceStrip(tour, space.id, 'open-space')}</div>
+  </main>`;
+}
+
 function tourViewer(tour, space) {
   return `<main class="viewer-frame" id="viewer-frame">
     <div class="viewer-heading"><div><h1>${escape(tour.title)}</h1><span>${escape(space.name)} · 360°</span></div>
@@ -233,7 +307,7 @@ function tourViewer(tour, space) {
       ${button('fullscreen', '⛶ <span class="sr-only">Pantalla completa</span>', 'glass')}</div></div>
     <div id="panorama" class="panorama" aria-label="Panorámica de ${escape(space.name)}"></div>
     <div class="viewer-controls">
-      ${space.video ? button('toggle-video', '▶ Reproducir vídeo', 'glass') : ''}
+      ${space.video || space.videoUrl ? button('toggle-video', '▶ Reproducir vídeo', 'glass') : ''}
       ${button('map', '▥ Mapa', 'glass')}${button('show-spaces', '▦ Espacios', 'glass')}
       ${button('previous-space', '← <span class="sr-only">Espacio anterior</span>', 'glass')}
       ${button('next-space', '→ <span class="sr-only">Espacio siguiente</span>', 'glass')}
@@ -241,6 +315,7 @@ function tourViewer(tour, space) {
       ${button('zoom-out', '− <span class="sr-only">Alejar</span>', 'glass')}
       ${tour.publicKey ? button('share', 'Compartir enlace', 'glass') : ''}
     </div>
+    ${space.video || space.videoUrl ? timeline(space, false) : ''}
     <div id="viewer-spaces" hidden>${spaceStrip(tour, space.id, 'open-space')}</div>
   </main>`;
 }
@@ -285,6 +360,8 @@ function routeParts() {
 }
 
 function cleanViewer() {
+  disposeSpatial?.();
+  disposeSpatial = undefined;
   viewer?.destroy();
   viewer = undefined;
   if (panoramaVideo) releaseVideo(panoramaVideo);
@@ -293,13 +370,13 @@ function cleanViewer() {
   urls.clear();
 }
 
-function showPanorama(tour, space, editing = false) {
-  if (!space.video) {
+function showPanorama(tour, space, editing = false, startTime = 0) {
+  if (!space.video && !space.videoUrl) {
     mountPanorama(tour, space, imageUrl(space.image), editing);
     return;
   }
 
-  const video = videoSource(imageUrl(space.video), 'auto');
+  const video = videoSource(space.videoUrl || imageUrl(space.video), 'auto');
   panoramaVideo = video;
   const container = document.querySelector('#panorama');
   const message = document.createElement('p');
@@ -317,7 +394,21 @@ function showPanorama(tour, space, editing = false) {
     video.setAttribute('aria-hidden', 'true');
     container.append(video);
   };
+  video.addEventListener('loadedmetadata', () => {
+    const slider = document.querySelector('#video-time');
+    slider.max = video.duration;
+    slider.disabled = false;
+    if (startTime > 0) video.currentTime = Math.min(startTime, video.duration);
+  }, { once: true });
   video.addEventListener('loadeddata', initialize, { once: true });
+  for (const event of ['timeupdate', 'seeked']) {
+    video.addEventListener(event, () => {
+      if (panoramaVideo !== video) return;
+      document.querySelector('#video-time').value = video.currentTime;
+      document.querySelector('#video-elapsed').value = videoTimeLabel(Math.floor(video.currentTime));
+      if (event === 'seeked') viewer?.setUpdate(!video.paused);
+    });
+  }
   video.addEventListener('error', () => {
     if (panoramaVideo !== video) return;
     message.textContent = 'No se pudo reproducir este vídeo. Prueba una exportación MP4 en H.264.';
@@ -344,8 +435,8 @@ function mountPanorama(tour, space, source, editing) {
   viewer = window.pannellum.viewer('panorama', {
     type: 'equirectangular',
     panorama: source,
-    dynamic: Boolean(space.video),
-    dynamicUpdate: Boolean(space.video),
+    dynamic: Boolean(space.video || space.videoUrl),
+    dynamicUpdate: Boolean(space.video || space.videoUrl),
     autoLoad: true,
     showFullscreenCtrl: false,
     showZoomCtrl: editing,
@@ -369,11 +460,16 @@ function mountPanorama(tour, space, source, editing) {
           selectedLink = point.id;
           render();
         } else {
-          goToSpace(point.target);
+          goToSpace(point.target, true, point.targetTime);
         }
       },
     })),
   });
+  if (!editing) {
+    const arrival = () => document.querySelector('#panorama')?.classList.add('panorama-arrival');
+    if (viewer.isLoaded()) arrival();
+    else viewer.on('load', arrival);
+  }
   if (editing) {
     let pointerStart;
     let pointerEnd;
@@ -385,12 +481,13 @@ function mountPanorama(tour, space, source, editing) {
           || Math.hypot(pointerEnd[0] - pointerStart[0], pointerEnd[1] - pointerStart[1]) > 6) return;
       const [pitch, yaw] = viewer.mouseEventToCoords(event);
       const target = document.querySelector('#target').value;
+      const targetTime = Number(document.querySelector('#target-time').value);
       perform(async () => {
         await changeDraft(updated => {
           const current = updated.spaces.find(item => item.id === space.id);
           const point = current.links.find(item => item.id === selectedLink);
-          if (point) Object.assign(point, { pitch, yaw, target });
-          else current.links.push({ id: crypto.randomUUID(), pitch, yaw, target });
+          if (point) Object.assign(point, { pitch, yaw, target, targetTime });
+          else current.links.push({ id: crypto.randomUUID(), pitch, yaw, target, targetTime });
         });
         placing = false;
         render();
@@ -401,9 +498,10 @@ function mountPanorama(tour, space, source, editing) {
 
 function render() {
   cleanViewer();
-  const [screen, id, spaceId] = routeParts();
+  const [screen, id, spaceId, time] = routeParts();
   let content;
   let panorama;
+  let spatial;
   let nav = screen;
   if (screen === 'inicio') content = home();
   if (screen === 'recorridos' || screen === 'explorar') content = listing(screen === 'recorridos', id);
@@ -417,21 +515,27 @@ function render() {
     content = wizard();
     if (stage === 2 && selectedSpace) panorama = [draft, draft.spaces.find(item => item.id === selectedSpace), true];
   }
-  if (['ver', 'mapa', 'publico', 'mapa-publico'].includes(screen)) {
-    const publicRoute = ['publico', 'mapa-publico'].includes(screen);
+  if (['ver', 'mapa', 'publico', 'mapa-publico', 'fuente', 'fuente-publica'].includes(screen)) {
+    const publicRoute = ['publico', 'mapa-publico', 'fuente-publica'].includes(screen);
     const tour = publicRoute ? catalog.find(item => item.publicKey === id) : tours.find(item => item.id === id);
     const space = tour?.spaces.find(item => item.id === spaceId) || tour?.spaces[0];
     if (space) {
       activeTour = tour;
       selectedSpace = space.id;
       if (screen.startsWith('mapa')) content = map(tour, space);
-      else { content = tourViewer(tour, space); panorama = [tour, space]; }
+      else if (!screen.startsWith('fuente') && (space.scene3d || space.video || space.videoUrl)) {
+        content = spatialScreen(tour, space);
+        spatial = space.scene3d;
+      } else if (space.image || space.video || space.videoUrl) {
+        content = tourViewer(tour, space);
+        panorama = [tour, space, false, Number(time) || 0];
+      } else content = spatialScreen(tour, space);
     } else {
       content = '<main class="panel"><h1>Recorrido no disponible</h1><p>Abre un recorrido del catálogo o importa su archivo en Mis recorridos.</p>' + link('recorridos', 'Mis recorridos') + '</main>';
     }
   }
   const frame = document.querySelector('#viewer-frame');
-  const keepFrame = panorama && !panorama[2] && frame
+  const keepFrame = (spatial || panorama && !panorama[2]) && frame
     && (document.fullscreenElement === frame || frame.classList.contains('immersive'));
   if (keepFrame) {
     const template = document.createElement('template');
@@ -441,6 +545,16 @@ function render() {
     app.innerHTML = header(nav) + (content || home());
   }
   if (panorama) showPanorama(...panorama);
+  if (spatial) {
+    const root = document.querySelector('#spatial-stage');
+    const source = { url: imageUrl(spatial.file), filename: spatial.filename };
+    import('./spatial.js').then(({ mountSpatial }) => {
+      if (root.isConnected) disposeSpatial = mountSpatial(root, source);
+    }).catch(error => {
+      root.querySelector('[data-spatial-status]').textContent = 'No se pudo iniciar el visor 3D.';
+      console.error(error);
+    });
+  }
   applyFilters();
 }
 
@@ -516,16 +630,20 @@ function perform(operation) {
   }).finally(() => { busy = false; });
 }
 
-function goToSpace(id, record = true) {
+function goToSpace(id, record = true, time = 0) {
   if (!activeTour?.spaces.some(item => item.id === id)) return;
-  if (record && selectedSpace && selectedSpace !== id) history.push(selectedSpace);
-  const route = activeTour.publicKey ? 'publico/' + activeTour.publicKey : 'ver/' + activeTour.id;
-  location.hash = `${route}/${id}`;
+  if (record && selectedSpace && selectedSpace !== id) history.push({ id: selectedSpace, time: panoramaVideo?.currentTime || 0 });
+  const sourceMode = routeParts()[0].startsWith('fuente');
+  const route = activeTour.publicKey
+    ? (sourceMode ? 'fuente-publica/' : 'publico/') + activeTour.publicKey
+    : (sourceMode ? 'fuente/' : 'ver/') + activeTour.id;
+  location.hash = `${route}/${id}${time > 0 ? `/${time.toFixed(2)}` : ''}`;
 }
 
 function moveSpace(offset) {
   if (offset < 0 && history.length) {
-    goToSpace(history.pop(), false);
+    const previous = history.pop();
+    goToSpace(previous.id, false, previous.time);
     return;
   }
   const index = activeTour.spaces.findIndex(item => item.id === selectedSpace);
@@ -559,9 +677,30 @@ app.addEventListener('submit', event => {
   });
 });
 
-app.addEventListener('input', applyFilters);
+app.addEventListener('input', event => {
+  if (event.target.id === 'video-time' && panoramaVideo) seekVideo(Number(event.target.value));
+  else applyFilters();
+});
 app.addEventListener('change', event => {
   const input = event.target;
+  if (input.id === 'spatial-file' && input.files.length && spatialRequest) perform(async () => {
+    const { tour, id } = spatialRequest;
+    spatialRequest = undefined;
+    const file = input.files[0];
+    input.value = '';
+    if (!spatialFormat(file.name) || !file.size) throw new Error('Selecciona una escena GLB o Gaussian Splat PLY, SPZ o SPLAT.');
+    await changeDraft(updated => {
+      const space = updated.spaces.find(item => item.id === id);
+      space.scene3d = { filename: file.name, file };
+    }, tour);
+    if (routeParts()[0] === 'espacios' && draft?.id === tour.id) render();
+    announce('Escena adjuntada. Abre Explorar espacio para comprobarla.');
+  });
+  if (input.id === 'video-points' && input.value) seekVideo(Number(input.value));
+  if (input.id === 'target') {
+    const space = draft.spaces.find(item => item.id === input.value);
+    document.querySelector('#target-time').innerHTML = destinationTimes(space);
+  }
   if (input.id === 'connection') {
     selectedLink = input.value;
     placing = false;
@@ -575,16 +714,17 @@ app.addEventListener('change', event => {
     for (const file of input.files) {
       try {
         let media;
+        let videoMetadata;
         if (isVideo) {
           if (!/\.mp4$/i.test(file.name)) throw new Error(`${file.name}: selecciona un vídeo MP4.`);
           media = file.type === 'video/mp4' ? file : new File([file], file.name, { type: 'video/mp4' });
-          await validateVideo(media);
+          videoMetadata = await validateVideo(media);
         } else {
           media = file;
           await validateImage(media, true);
         }
         valid.push({ id: crypto.randomUUID(), name: file.name.replace(/\.[^.]+$/, ''), filename: file.name,
-          [isVideo ? 'video' : 'image']: media, links: [] });
+          [isVideo ? 'video' : 'image']: media, ...(videoMetadata && { videoMetadata }), links: [] });
       } catch (error) {
         errors.push(error.message);
       }
@@ -600,7 +740,7 @@ app.addEventListener('change', event => {
     for (const space of tour.spaces) {
       const media = space.video || space.image;
       const file = new File([media], space.filename || space.name, { type: media.type });
-      if (space.video) await validateVideo(file);
+      if (space.video) space.videoMetadata = await validateVideo(file);
       else await validateImage(file, true);
     }
     await save(tour);
@@ -609,9 +749,62 @@ app.addEventListener('change', event => {
   });
 });
 
+function seekVideo(time) {
+  if (!panoramaVideo || !Number.isFinite(panoramaVideo.duration)) return;
+  panoramaVideo.currentTime = Math.min(Math.max(0, time), panoramaVideo.duration);
+}
+
+function moveVideoPoint(direction) {
+  if (!panoramaVideo) return;
+  const space = (stage === 2 && routeParts()[0] === 'conexiones' ? draft : activeTour)
+    .spaces.find(item => item.id === selectedSpace);
+  const points = space.points?.length ? space.points : generateVideoPoints(panoramaVideo.duration);
+  const time = adjacentVideoPoint(points, panoramaVideo.currentTime, direction);
+  if (time === undefined) return;
+  seekVideo(time);
+  const select = document.querySelector('#video-points');
+  if (space.points?.length) select.value = String(time);
+}
+
+async function saveVideoPoints(update, selected) {
+  await changeDraft(updated => {
+    const space = updated.spaces.find(item => item.id === selectedSpace);
+    space.points = normalizeVideoPoints(update(space.points || []));
+  });
+  const space = draft.spaces.find(item => item.id === selectedSpace);
+  const select = document.querySelector('#video-points');
+  if (!select || !space) return;
+  select.innerHTML = '<option value="">Ir a un punto…</option>' + videoPointOptions(space);
+  if (selected !== undefined) select.value = String(selected);
+}
+
 const actions = {
+  'previous-point': () => moveVideoPoint(-1),
+  'next-point': () => moveVideoPoint(1),
+  async 'generate-points'() {
+    const points = generateVideoPoints(panoramaVideo?.duration);
+    if (!points.length) throw new Error('Espera a que cargue el vídeo.');
+    await saveVideoPoints(current => [...current, ...points]);
+    announce(`${points.length} posiciones calculadas a intervalos regulares.`);
+  },
+  async 'add-video-point'() {
+    if (!Number.isFinite(panoramaVideo?.duration)) throw new Error('Espera a que cargue el vídeo.');
+    const time = Math.round(panoramaVideo.currentTime * 100) / 100;
+    await saveVideoPoints(current => [...current, time], time);
+    announce('Punto guardado.');
+  },
+  async 'remove-video-point'() {
+    const selected = document.querySelector('#video-points').value;
+    if (selected === '') throw new Error('Selecciona un punto para eliminarlo.');
+    await saveVideoPoints(current => current.filter(point => point !== Number(selected)));
+  },
   import: () => document.querySelector('#import-file').click(),
   upload: () => document.querySelector('#panoramas-videos').click(),
+  'attach-spatial'(id) {
+    spatialRequest = { tour: draft, id };
+    document.querySelector('#spatial-file').click();
+  },
+  'source-preview'(id) { location.hash = `fuente/${draft.id}/${id}`; },
   'upload-image': () => document.querySelector('#panoramas').click(),
   'download-video'(id) {
     const space = draft.spaces.find(item => item.id === id);
@@ -635,14 +828,20 @@ const actions = {
     render();
     announce('Recorrido eliminado.');
   },
+  async 'export-public'() {
+    const bundle = await exportTour(draft, { separateVideos: true });
+    const name = draft.title.replace(/[^\p{L}\p{N} -]/gu, '_');
+    download(new Blob([JSON.stringify(bundle)], { type: 'application/json' }), `${name}.publicacion.json`);
+    announce('Ficha exportada. Guarda los MP4 por separado para publicar.');
+  },
   async export(id) {
     const tour = tours.find(item => item.id === id);
     let bundle;
     try {
       bundle = JSON.stringify(await exportTour(tour));
     } catch (error) {
-      if (!tour.spaces.some(space => space.video)) throw error;
-      throw new Error('No se pudo exportar el recorrido completo. Descarga los MP4 originales desde Espacios del recorrido.');
+      if (!tour.spaces.some(space => space.video || space.scene3d)) throw error;
+      throw new Error('No se pudo exportar el recorrido completo. Conserva por separado los MP4 originales y las escenas 3D.');
     }
     download(new Blob([bundle], { type: 'application/json' }), `${tour.title.replace(/[^\p{L}\p{N} -]/gu, '_')}.virtualtours.json`);
   },
@@ -684,9 +883,10 @@ const actions = {
   },
   async 'save-target'() {
     const target = document.querySelector('#target').value;
+    const targetTime = Number(document.querySelector('#target-time').value);
     await changeDraft(updated => {
       const point = updated.spaces.find(item => item.id === selectedSpace).links.find(item => item.id === selectedLink);
-      point.target = target;
+      Object.assign(point, { target, targetTime });
     });
     placing = false;
     render();
@@ -730,7 +930,9 @@ const actions = {
     }
   },
   async share() {
-    await navigator.clipboard.writeText(location.href);
+    const url = new URL(location.href);
+    if (panoramaVideo) url.hash = `fuente-publica/${activeTour.publicKey}/${selectedSpace}/${panoramaVideo.currentTime.toFixed(2)}`;
+    await navigator.clipboard.writeText(url.href);
     announce('Enlace copiado.');
   },
 };
@@ -739,7 +941,7 @@ app.addEventListener('click', event => {
   const target = event.target.closest('button[data-action]');
   const action = actions[target?.dataset.action];
   if (!action) return;
-  if (['import', 'upload', 'upload-image'].includes(target.dataset.action)) action();
+  if (['import', 'upload', 'upload-image', 'attach-spatial'].includes(target.dataset.action)) action(target.dataset.value);
   else perform(() => action(target.dataset.value));
 });
 
@@ -752,13 +954,7 @@ try {
   console.error(error);
 }
 try {
-  const response = await fetch('./catalog.json');
-  if (response.ok) {
-    const entries = await response.json();
-    catalog = entries.map(({ key, tour }) => ({
-      ...importTour(tour, { preserveSpaceIds: true }), publicKey: key,
-    }));
-  }
+  catalog = await readPublicCatalog();
 } catch (error) {
   console.error('No se pudo cargar el catálogo.', error);
 }

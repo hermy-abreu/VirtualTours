@@ -38,3 +38,35 @@ test('duplica proyectos como borradores y elimina conexiones a espacios borrados
   assert.equal(original.spaces[0].links.length, 1);
   assert.equal(newTour().published, false);
 });
+
+test('conserva los puntos y el tiempo de llegada en fichas con vídeos externos', async () => {
+  const { resolveCatalogVideo } = await import('../src/public-catalog.js');
+  const videoUrl = `media/${'a'.repeat(64)}.mp4`;
+  const published = {
+    ...bundle,
+    version: 3,
+    spaces: [
+      { ...bundle.spaces[0], links: [{ target: 'sala', yaw: 0, pitch: 0, targetTime: 12.25 }] },
+      { id: 'sala', name: 'Sala', videoUrl, points: [12.25, 0, 12.25] },
+    ],
+  };
+  const imported = importTour(published, { preserveSpaceIds: true, resolveVideo: resolveCatalogVideo });
+  assert.equal(imported.spaces[0].links[0].targetTime, 12.25);
+  assert.equal(imported.spaces[1].videoUrl, './' + videoUrl);
+  assert.deepEqual(imported.spaces[1].points, [0, 12.25]);
+  assert.throws(() => importTour(published), /comando catalogo/);
+  assert.equal(resolveCatalogVideo({ videoUrl: 'https://example.com/video.mp4' }), undefined);
+});
+
+test('importa escenas 3D adjuntas sin modificar el vídeo original', async () => {
+  const data = {
+    ...bundle,
+    version: 2,
+    spaces: [{ id: 'entrada', name: 'Entrada', video: 'data:video/mp4;base64,YWJj',
+      scene3d: { filename: 'entrada.PLY', data: 'data:application/octet-stream;base64,ZGVm' } }],
+  };
+  const [space] = importTour(data).spaces;
+  assert.equal(await space.video.text(), 'abc');
+  assert.equal(space.scene3d.filename, 'entrada.PLY');
+  assert.equal(await space.scene3d.file.text(), 'def');
+});

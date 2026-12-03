@@ -30,9 +30,14 @@ export async function validateVideo(file) {
         reject(new Error(`${file.name}: no se pudo leer el MP4. Prueba una exportación en H.264.`));
       }, { once: true });
     });
-    if (!panoramaDimensionsAreValid(video.videoWidth, video.videoHeight)) {
+    const { videoWidth: width, videoHeight: height, duration } = video;
+    if (!Number.isFinite(duration) || duration <= 0) {
+      throw new Error(`${file.name}: el vídeo debe tener una duración válida.`);
+    }
+    if (!panoramaDimensionsAreValid(width, height)) {
       throw new Error(`${file.name}: se requiere un vídeo 360° equirectangular 2:1 de al menos 512 px de ancho.`);
     }
+    return { width, height, duration };
   } finally {
     releaseVideo(video);
     URL.revokeObjectURL(url);

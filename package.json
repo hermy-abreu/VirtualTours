@@ -6,9 +6,13 @@
     "build": "node scripts/build.mjs",
     "test": "node --test",
     "preview": "node scripts/preview.mjs",
-    "catalogo": "node scripts/catalog.mjs"
+    "catalogo": "node scripts/catalog.mjs",
+    "video:4k": "node scripts/video-4k.mjs",
+    "reconstruccion:preparar": "node scripts/reconstruction-input.mjs"
   },
   "dependencies": {
-    "pannellum": "2.5.7"
+    "@sparkjsdev/spark": "2.4.0",
+    "pannellum": "2.5.7",
+    "three": "0.180.0"
   }
 }
