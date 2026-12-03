@@ -1,4 +1,5 @@
 import { categories } from './es.js';
+import { spatialFormat } from './spatial-format.js';
 import { normalizeVideoPoints } from './video-points.js';
 
 export function newTour(category = 'casa') {
@@ -36,8 +37,9 @@ export async function exportTour(tour, { separateVideos = false } = {}) {
     ...tour,
     version: separateVideos ? 3 : tour.spaces.some(space => space.video) ? 2 : 1,
     cover: await fileAsDataURL(tour.cover),
-    spaces: await Promise.all(tour.spaces.map(async ({ video, image, ...space }) => ({
+    spaces: await Promise.all(tour.spaces.map(async ({ video, image, scene3d, ...space }) => ({
       ...space,
+      ...(scene3d && { scene3d: { filename: scene3d.filename, data: await fileAsDataURL(scene3d.file) } }),
       ...(video
         ? separateVideos ? { videoFile: space.filename } : { video: await fileAsDataURL(video) }
         : { image: await fileAsDataURL(image) }),
@@ -46,7 +48,12 @@ export async function exportTour(tour, { separateVideos = false } = {}) {
 }
 
 function decodeMedia(value, type) {
-  const format = type === 'video' ? 'video/mp4' : 'image/(?:jpeg|png|webp)';
+  const formats = {
+    video: 'video/mp4',
+    image: 'image/(?:jpeg|png|webp)',
+    scene: '[a-z0-9.+-]+/[a-z0-9.+-]+',
+  };
+  const format = formats[type];
   const header = typeof value === 'string' && value.match(new RegExp(`^data:(${format});base64,`, 'i'));
   if (!header) throw new Error('El archivo contiene un formato multimedia incompatible.');
   const data = value.slice(header[0].length);
@@ -92,6 +99,9 @@ export function importTour(data, { preserveSpaceIds = false, resolveVideo } = {}
       name: String(space.name || 'Espacio'),
       filename: String(space.filename || ''),
       ...importSpaceMedia(space, data.version, resolveVideo),
+      ...(typeof space.scene3d?.filename === 'string' && spatialFormat(space.scene3d.filename) && {
+        scene3d: { filename: space.scene3d.filename, file: decodeMedia(space.scene3d.data, 'scene') },
+      }),
       links: (Array.isArray(space.links) ? space.links : [])
         .filter(link => link && ids.has(link.target) && link.target !== space.id
           && Number.isFinite(link.pitch) && Math.abs(link.pitch) <= 90

@@ -12,6 +12,18 @@ for (const path of ['pannellum.js', 'pannellum.css']) {
 }
 await cp('node_modules/pannellum/COPYING', 'dist/vendor/LICENSE.txt');
 
+for (const path of ['three.module.min.js', 'three.core.min.js']) {
+  await mkdir('dist/vendor/three', { recursive: true });
+  await cp(join('node_modules/three/build', path), join('dist/vendor/three', path));
+}
+for (const path of ['loaders/GLTFLoader.js', 'utils/BufferGeometryUtils.js', 'postprocessing/Pass.js']) {
+  await mkdir(join('dist/vendor/three/addons', path.split('/')[0]), { recursive: true });
+  await cp(join('node_modules/three/examples/jsm', path), join('dist/vendor/three/addons', path));
+}
+await cp('node_modules/three/LICENSE', 'dist/vendor/three/LICENSE');
+await cp('node_modules/@sparkjsdev/spark/LICENSE', 'dist/vendor/SPARK-LICENSE');
+await cp('node_modules/@sparkjsdev/spark/dist/spark.module.min.js', 'dist/vendor/spark.module.min.js');
+
 const files = (await readdir('dist', { recursive: true, withFileTypes: true }))
   .filter(entry => entry.isFile())
   .map(entry => join(entry.parentPath, entry.name).slice(5))

@@ -57,3 +57,16 @@ test('conserva los puntos y el tiempo de llegada en fichas con vídeos externos'
   assert.throws(() => importTour(published), /comando catalogo/);
   assert.equal(resolveCatalogVideo({ videoUrl: 'https://example.com/video.mp4' }), undefined);
 });
+
+test('importa escenas 3D adjuntas sin modificar el vídeo original', async () => {
+  const data = {
+    ...bundle,
+    version: 2,
+    spaces: [{ id: 'entrada', name: 'Entrada', video: 'data:video/mp4;base64,YWJj',
+      scene3d: { filename: 'entrada.PLY', data: 'data:application/octet-stream;base64,ZGVm' } }],
+  };
+  const [space] = importTour(data).spaces;
+  assert.equal(await space.video.text(), 'abc');
+  assert.equal(space.scene3d.filename, 'entrada.PLY');
+  assert.equal(await space.scene3d.file.text(), 'def');
+});
