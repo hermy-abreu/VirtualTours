@@ -1,6 +1,7 @@
 const DEAD_ZONE = 0.14;
 const LOOK_SPEED = 75;
-const REVERSE_INTERVAL = 100;
+const REVERSE_INTERVAL = 50;
+const MAX_REVERSE_STEP = 0.08;
 
 export const videoJoysticks = `<div class="video-joysticks">
   <div><button type="button" class="video-stick" data-video-stick="travel" aria-label="Desplazamiento: mantén Flecha arriba para avanzar o Flecha abajo para retroceder"><span aria-hidden="true">↕</span></button><span aria-hidden="true">Avanzar / retroceder</span></div>
@@ -21,6 +22,7 @@ export function mountVideoJoysticks(root, video, getViewer, reportError) {
   let lastTime;
   let lastSeek = 0;
   let direction = 0;
+  let muteForward = video.muted;
 
   function listen(target, event, handler) {
     target.addEventListener(event, handler, { signal });
@@ -31,15 +33,17 @@ export function mountVideoJoysticks(root, video, getViewer, reportError) {
     if (direction === next) return;
     direction = next;
     if (next === 1) {
+      video.muted = muteForward;
       video.play().catch(error => {
         if (direction !== 1 || signal.aborted) return;
         if (error.name !== 'NotAllowedError' || video.muted) throw error;
-        video.muted = true;
+        muteForward = video.muted = true;
         return video.play();
       }).catch(() => {
         if (direction === 1 && !signal.aborted) reportError('No se pudo avanzar. Comprueba que el vídeo pueda reproducirse en este navegador.');
       });
     } else {
+      if (next === -1) video.muted = true;
       video.pause();
       lastSeek = performance.now();
     }
@@ -55,7 +59,8 @@ export function mountVideoJoysticks(root, video, getViewer, reportError) {
       viewer.lookAt(pitch, viewer.getYaw() + x * LOOK_SPEED * elapsed, undefined, false);
     }
     if (direction === -1 && !video.seeking && video.currentTime > 0 && now - lastSeek >= REVERSE_INTERVAL) {
-      const seconds = Math.min((now - lastSeek) / 1000, 0.3);
+      const seconds = Math.min((now - lastSeek) / 1000, MAX_REVERSE_STEP)
+        * Math.abs(soften(axes.travel[1]));
       lastSeek = now;
       video.currentTime = Math.max(0, video.currentTime - seconds);
     }

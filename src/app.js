@@ -149,8 +149,16 @@ function information() {
   </form>`;
 }
 
+function silenceChoice({ id, name, checked = false, spaceId }) {
+  return `<label class="silence-choice">
+    <input type="checkbox" id="${id}" aria-label="${escape(name)}"${spaceId ? ` data-silence-space="${spaceId}"` : ''}${checked ? ' checked' : ''}>
+    Silencio: <span>${checked ? 'Sí' : 'No'}</span>
+  </label>`;
+}
+
 function spaces() {
-  return `<div class="heading"><h1>Espacios del recorrido</h1>${button('upload', '＋ Subir vídeo 360°', 'primary')} ${button('upload-image', 'Agregar foto 360°')}</div>
+  return `<div class="heading"><h1>Espacios del recorrido</h1><div class="actions">${silenceChoice({ id: 'upload-silence', name: 'Silencio al subir vídeo' })}
+      ${button('upload', '＋ Subir vídeo 360°', 'primary')} ${button('upload-image', 'Agregar foto 360°')}</div></div>
     <input id="panoramas-videos" type="file" accept="video/mp4,.mp4" multiple hidden>
     <input id="panoramas" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
     <p class="muted">Sube vídeos 360° equirectangulares 2:1 en MP4. Recomendamos H.264 para reproducirlos en más dispositivos. El archivo original se guarda en este navegador.</p>
@@ -161,7 +169,8 @@ function spaces() {
         ${index > 0 ? button('up', '↑ <span class="sr-only">Subir</span>', 'icon', space.id) : ''}
         ${index < draft.spaces.length - 1 ? button('down', '↓ <span class="sr-only">Bajar</span>', 'icon', space.id) : ''}
         ${button('preview', 'Ver', 'icon', space.id)}
-        ${space.video ? button('download-video', 'Descargar MP4', 'icon', space.id) : ''}
+        ${space.video ? silenceChoice({ id: 'silence-' + space.id, name: 'Silencio para ' + space.name,
+          checked: space.muted, spaceId: space.id }) + button('download-video', 'Descargar MP4', 'icon', space.id) : ''}
         ${button('rename', 'Editar', 'icon', space.id)}
         ${button('remove-space', 'Eliminar', 'icon danger', space.id)}
       </div></li>`).join('')}</ol>
@@ -304,6 +313,7 @@ function showPanorama(tour, space, editing = false) {
   }
 
   const video = videoSource(imageUrl(space.video), 'auto');
+  video.muted = space.muted === true;
   panoramaVideo = video;
   if (!editing) {
     disposeVideoJoysticks = mountVideoJoysticks(document.querySelector('.video-viewport'), video, () => viewer, announce);
@@ -569,6 +579,28 @@ app.addEventListener('submit', event => {
 app.addEventListener('input', applyFilters);
 app.addEventListener('change', event => {
   const input = event.target;
+  if (input.id === 'upload-silence' || input.dataset.silenceSpace) {
+    const persist = input.dataset.silenceSpace;
+    const label = input.parentElement.querySelector('span');
+    if (persist && busy) {
+      input.checked = !input.checked;
+      return;
+    }
+    const checked = input.checked;
+    label.textContent = checked ? 'Sí' : 'No';
+    if (persist) perform(async () => {
+      try {
+        await changeDraft(updated => {
+          updated.spaces.find(space => space.id === persist).muted = checked;
+        });
+        announce(checked ? 'Vídeo silenciado.' : 'Audio del vídeo habilitado.');
+      } catch (error) {
+        input.checked = !checked;
+        label.textContent = checked ? 'No' : 'Sí';
+        throw error;
+      }
+    });
+  }
   if (input.id === 'connection') {
     selectedLink = input.value;
     placing = false;
@@ -577,6 +609,7 @@ app.addEventListener('change', event => {
   if (['panoramas', 'panoramas-videos'].includes(input.id)) perform(async () => {
     const target = draft;
     const isVideo = input.id === 'panoramas-videos';
+    const muted = isVideo && document.querySelector('#upload-silence').checked;
     const errors = [];
     const valid = [];
     for (const file of input.files) {
@@ -591,7 +624,7 @@ app.addEventListener('change', event => {
           await validateImage(media, true);
         }
         valid.push({ id: crypto.randomUUID(), name: file.name.replace(/\.[^.]+$/, ''), filename: file.name,
-          [isVideo ? 'video' : 'image']: media, links: [] });
+          [isVideo ? 'video' : 'image']: media, ...(isVideo && { muted }), links: [] });
       } catch (error) {
         errors.push(error.message);
       }

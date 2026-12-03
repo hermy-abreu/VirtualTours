@@ -79,7 +79,7 @@ export function importTour(data, { preserveSpaceIds = false } = {}) {
       name: String(space.name || 'Espacio'),
       filename: String(space.filename || ''),
       ...(data.version === 2 && space.video
-        ? { video: decodeMedia(space.video, 'video') }
+        ? { video: decodeMedia(space.video, 'video'), muted: space.muted === true }
         : { image: decodeMedia(space.image, 'image') }),
       links: (Array.isArray(space.links) ? space.links : [])
         .filter(link => ids.has(link.target) && link.target !== space.id

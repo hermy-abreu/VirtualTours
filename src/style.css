@@ -199,3 +199,6 @@ a.step-link:hover { color: var(--blue); text-decoration: underline; }
 }
 .viewer-frame:fullscreen .video-viewport, .viewer-frame.immersive .video-viewport { flex: 1; }
 .viewer-frame:fullscreen .video-viewport .panorama, .viewer-frame.immersive .video-viewport .panorama { height: 100%; }
+
+.silence-choice { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-size: .85rem; }
+.silence-choice input[type=checkbox] { width: 1.1rem; min-height: 0; height: 1.1rem; margin: 0; padding: 0; accent-color: var(--blue); }

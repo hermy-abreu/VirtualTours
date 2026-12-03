@@ -38,3 +38,10 @@ test('duplica proyectos como borradores y elimina conexiones a espacios borrados
   assert.equal(original.spaces[0].links.length, 1);
   assert.equal(newTour().published, false);
 });
+
+test('conserva el silencio al importar y mantiene el audio en archivos anteriores', () => {
+  const video = { id: 'video', name: 'Vídeo', video: 'data:video/mp4;base64,AA==' };
+  const importVideo = space => importTour({ ...bundle, version: 2, spaces: [space] }).spaces[0];
+  assert.equal(importVideo({ ...video, muted: true }).muted, true);
+  assert.equal(importVideo(video).muted, false);
+});

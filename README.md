@@ -25,6 +25,8 @@ Abre [http://localhost:4173/VirtualTours/](http://localhost:4173/VirtualTours/).
 
 ## Joysticks del visor de vídeo
 
+Activa **Silencio** al subir un vídeo para reproducirlo sin audio. También puedes cambiarlo desde **Espacios del recorrido** para cada vídeo. El ajuste se conserva al exportar el recorrido y no modifica el MP4 original. El retroceso siempre es silencioso.
+
 - Mantén el **joystick izquierdo** hacia arriba para avanzar por la grabación o hacia abajo para retroceder. Al soltarlo se fija el fotograma mostrado.
 - Usa el **joystick derecho** o arrastra sobre la panorámica para orientar la vista sin avanzar el vídeo. En escritorio puedes enfocar cada joystick con Tab y mantener las flechas.
 - Los controles aparecen en el visor de vídeo de los recorridos existentes y nuevos, incluso en pantalla completa. Si el navegador bloquea el avance con audio, el visor vuelve a intentarlo en silencio.
